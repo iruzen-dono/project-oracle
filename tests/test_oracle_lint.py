@@ -371,5 +371,82 @@ class TestEndToEnd(unittest.TestCase):
             self.assertEqual(strict.returncode, 1, strict.stdout)
 
 
+class TestBadge(unittest.TestCase):
+    def _result(self, verified=0, wrong=0, noise=0, unverified=0):
+        result = ol.LintResult()
+        for _ in range(verified):
+            result.rules.append(ol.Rule(1, "rule", ol.VERIFIED))
+        for _ in range(wrong):
+            result.rules.append(ol.Rule(1, "rule", ol.WRONG))
+        for _ in range(noise):
+            result.rules.append(ol.Rule(1, "rule", ol.NOISE))
+        for _ in range(unverified):
+            result.rules.append(ol.Rule(1, "rule", ol.UNVERIFIED))
+        return result
+
+    def test_clean_file_says_clean_in_green(self):
+        message, color = ol.badge_state(self._result(verified=3), 0.5)
+        self.assertEqual(message, "clean")
+        self.assertEqual(color, ol._BADGE_CLEAN)
+
+    def test_contradictions_outrank_noise_and_are_pluralised(self):
+        message, color = ol.badge_state(self._result(wrong=1, noise=9), 0.5)
+        self.assertEqual(message, "1 contradiction")
+        self.assertEqual(color, ol._BADGE_WRONG)
+        message, _ = ol.badge_state(self._result(wrong=2), 0.5)
+        self.assertEqual(message, "2 contradictions")
+
+    def test_noise_over_budget_is_amber(self):
+        message, color = ol.badge_state(self._result(verified=1, noise=2), 0.5)
+        self.assertEqual(message, "2 noise rules")
+        self.assertEqual(color, ol._BADGE_NOISE)
+
+    def test_nothing_judged_is_grey(self):
+        message, color = ol.badge_state(self._result(unverified=5), 0.5)
+        self.assertEqual(message, "not judged")
+        self.assertEqual(color, ol._BADGE_UNKNOWN)
+
+    def test_svg_is_well_formed_and_escaped(self):
+        svg = ol.render_badge("A&B", "<clean>", ol._BADGE_CLEAN)
+        self.assertIn("A&amp;B", svg)
+        self.assertIn("&lt;clean&gt;", svg)
+        self.assertNotIn("A&B", svg)
+        self.assertTrue(svg.startswith("<svg"))
+        self.assertTrue(svg.rstrip().endswith("</svg>"))
+
+    def test_badge_file_is_written(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._project(td, "- Run `npm run deploy`.\n", {"scripts": {}})
+            badge = Path(td) / "badges" / "context.svg"
+            proc = self._run(td, "AGENTS.md", "--path", str(root), "--badge", str(badge))
+            self.assertEqual(proc.returncode, 1)
+            self.assertTrue(badge.is_file())
+            self.assertIn("1 contradiction", badge.read_text(encoding="utf-8"))
+
+    def test_json_badge_is_a_shields_endpoint(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._project(td, "- Run `npm run build`.\n", {"scripts": {"build": "b"}})
+            badge = Path(td) / "context-badge.json"
+            proc = self._run(td, "AGENTS.md", "--path", str(root), "--badge", str(badge))
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            payload = json.loads(badge.read_text(encoding="utf-8"))
+            self.assertEqual(payload["schemaVersion"], 1)
+            self.assertEqual(payload["message"], "clean")
+            self.assertEqual(payload["label"], "AGENTS.md")
+
+    def _project(self, td, agents, pkg=None):
+        root = Path(td)
+        if pkg is not None:
+            (root / "package.json").write_text(json.dumps(pkg), encoding="utf-8")
+        (root / "AGENTS.md").write_text(agents, encoding="utf-8")
+        return root
+
+    def _run(self, td, *args):
+        script = REPO_ROOT / "scripts" / "oracle_lint.py"
+        return subprocess.run(
+            [sys.executable, str(script), *args], capture_output=True, text=True
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

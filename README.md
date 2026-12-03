@@ -4,6 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/project-oracle.svg)](https://pypi.org/project/project-oracle/)
 [![Python](https://img.shields.io/pypi/pyversions/project-oracle.svg)](https://pypi.org/project/project-oracle/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/iruzen-dono/project-oracle/blob/main/LICENSE)
+[![AGENTS.md: clean](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/iruzen-dono/project-oracle/main/docs/context-badge.json)](docs/context-badge.json)
 
 **Your `AGENTS.md` says `npm run test`. The repository deleted that script six
 months ago.** Every coding agent reads the context file as truth and nobody
@@ -59,7 +60,13 @@ Exit is non-zero when too much of the file is noise, so it can gate CI:
 oracle-lint AGENTS.md --max-noise 20     # allow 20% noise (default 50)
 oracle-lint CLAUDE.md --strict           # any noise at all fails
 oracle-lint AGENTS.md --json             # machine-readable
+oracle-lint AGENTS.md --badge docs/context-badge.svg   # commit this badge
 ```
+
+The badge is written locally, with the standard library — no service, no
+account, no URL that can rot. It reads `clean`, `N contradictions` or
+`N noise rules`, and a `.json` path writes the shields.io endpoint form for
+READMEs that also render on PyPI.
 
 **Works on files you did not generate.** That is the point: an agent wrote your
 `CLAUDE.md`, or you copied it from another project, or it drifted for a year
