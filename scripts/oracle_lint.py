@@ -22,6 +22,7 @@ Usage:
     oracle-lint AGENTS.md
     oracle-lint CLAUDE.md --path . --json
     oracle-lint AGENTS.md --max-noise 30
+    oracle-lint AGENTS.md --badge docs/context-badge.svg
 
 Exit codes:
     0  no contradictions and noise within budget
@@ -486,6 +487,116 @@ def print_json(result: LintResult, path: Path) -> None:
     print(json.dumps(payload, indent=2, ensure_ascii=False))
 
 
+# ── Badge ─────────────────────────────────────────────────────────────────
+
+_BADGE_CLEAN = "#2ea44f"
+_BADGE_WRONG = "#cf222e"
+_BADGE_NOISE = "#bf8700"
+_BADGE_UNKNOWN = "#6e7781"
+
+
+def badge_state(result: LintResult, max_noise: float) -> tuple[str, str]:
+    """Message and colour for a README badge.
+
+    Contradictions outrank noise: a file that tells an agent to run a script
+    that no longer exists is broken whatever its noise ratio is.
+    """
+    wrong = result.count(WRONG)
+    if wrong:
+        noun = "contradiction" if wrong == 1 else "contradictions"
+        return f"{wrong} {noun}", _BADGE_WRONG
+    noise = result.count(NOISE)
+    if result.judged and result.noise_ratio > max_noise:
+        noun = "noise rule" if noise == 1 else "noise rules"
+        return f"{noise} {noun}", _BADGE_NOISE
+    if not result.judged:
+        return "not judged", _BADGE_UNKNOWN
+    return "clean", _BADGE_CLEAN
+
+
+def _xml(text: str) -> str:
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def _text_width(text: str) -> float:
+    """Approximate the rendered width of 11px Verdana.
+
+    Good enough to size a badge without a font library: the estimate errs on
+    the wide side, so text never spills over its slot.
+    """
+    width = 0.0
+    for char in text:
+        if char == " ":
+            width += 3.6
+        elif char in "ilj.,:;!|'`":
+            width += 3.2
+        elif char in "trf()[]-":
+            width += 4.4
+        elif char in "mwMW@%":
+            width += 9.4
+        elif char.isupper():
+            width += 7.5
+        else:
+            width += 6.6
+    return width
+
+
+def render_badge(label: str, message: str, color: str) -> str:
+    """A flat SVG badge, shields.io-shaped, generated with the stdlib only.
+
+    Nothing is fetched and nothing is hosted: the caller commits the SVG, so
+    the badge cannot go stale because a third-party service disappeared.
+    """
+    padding = 6
+    label_w = round(_text_width(label)) + 2 * padding
+    message_w = round(_text_width(message)) + 2 * padding
+    width = label_w + message_w
+    lx = label_w / 2
+    mx = label_w + message_w / 2
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="20" '
+        f'role="img" aria-label="{_xml(label)}: {_xml(message)}">\n'
+        f"  <title>{_xml(label)}: {_xml(message)}</title>\n"
+        f'  <clipPath id="r"><rect width="{width}" height="20" rx="3"/></clipPath>\n'
+        f'  <g clip-path="url(#r)">\n'
+        f'    <rect width="{label_w}" height="20" fill="#555"/>\n'
+        f'    <rect x="{label_w}" width="{message_w}" height="20" fill="{color}"/>\n'
+        f"  </g>\n"
+        f'  <g fill="#fff" text-anchor="middle" '
+        f'font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">\n'
+        f'    <text x="{lx}" y="14">{_xml(label)}</text>\n'
+        f'    <text x="{mx}" y="14">{_xml(message)}</text>\n'
+        f"  </g>\n"
+        f"</svg>\n"
+    )
+
+
+def write_badge(path: Path, result: LintResult, label: str, max_noise: float) -> None:
+    """Write the badge as SVG, or as a shields.io endpoint JSON.
+
+    The JSON form exists because PyPI does not render a relative SVG: the
+    README can point shields.io at the committed file for a badge that works
+    on both GitHub and PyPI.
+    """
+    message, color = badge_state(result, max_noise)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix.lower() == ".json":
+        payload = {
+            "schemaVersion": 1,
+            "label": label,
+            "message": message,
+            "color": color,
+        }
+        path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+        return
+    path.write_text(render_badge(label, message, color), encoding="utf-8")
+
+
 # ── Main ──────────────────────────────────────────────────────────────────
 
 
@@ -498,6 +609,7 @@ def main() -> None:
             "  oracle-lint AGENTS.md\n"
             "  oracle-lint CLAUDE.md --path . --json\n"
             "  oracle-lint AGENTS.md --max-noise 20 --strict\n"
+            "  oracle-lint AGENTS.md --badge docs/context-badge.svg\n"
         ),
     )
     parser.add_argument("file", help="Context file to lint (AGENTS.md, CLAUDE.md, ...)")
@@ -510,6 +622,8 @@ def main() -> None:
                         help="Any noise at all is a failure")
     parser.add_argument("--all", action="store_true",
                         help="Also list rules that could not be judged")
+    parser.add_argument("--badge", metavar="PATH",
+                        help="Also write an SVG badge you can commit and put in a README")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args()
 
@@ -538,6 +652,14 @@ def main() -> None:
 
     budget = 0.0 if args.strict else args.max_noise / 100
     failed = result.count(WRONG) > 0 or result.noise_ratio > budget
+
+    if args.badge:
+        try:
+            write_badge(Path(args.badge), result, path.name, budget)
+        except OSError as exc:
+            print(f"error: cannot write badge: {exc}", file=sys.stderr)
+            sys.exit(2)
+
     sys.exit(1 if failed else 0)
 
 
