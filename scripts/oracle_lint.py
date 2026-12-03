@@ -592,9 +592,13 @@ def write_badge(path: Path, result: LintResult, label: str, max_noise: float) ->
             "message": message,
             "color": color,
         }
-        path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
         return
-    path.write_text(render_badge(label, message, color), encoding="utf-8")
+    path.write_text(render_badge(label, message, color), encoding="utf-8", newline="\n")
 
 
 # ── Main ──────────────────────────────────────────────────────────────────
